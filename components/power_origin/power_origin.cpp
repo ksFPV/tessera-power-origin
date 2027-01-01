@@ -1328,6 +1328,7 @@ class Days : public tessera::Tile {
   void create(const tessera::TileContext &c) override {
     const char *names[] = {"solar_today", "home_today", "import_today"};
     tile_ = c.tile;
+    name_ = c.name ? c.name : "";  // the editor's name for the tile, in place of the heading
     if (tile_ >= 0) for (int i = 0; i < 3; ++i) ids_[i] = c.options[names[i]] | "";  // a card's copy has them (seed)
     const int lh = ui::line_height(Font::BODY), pad = 8;
     title_ = ui::label(c.parent, Font::BODY, theme::INK);
@@ -1429,7 +1430,7 @@ class Days : public tessera::Tile {
     }
     const Week &week_ = forecast_ ? fw : plugin_->week;  // one week per screen, whichever tile asked
     seen_ = forecast_ ? plugin_->forecast_version : plugin_->week_version;
-    say(title_, T(forecast_ ? "forecast" : "week"));
+    say(title_, !name_.empty() ? roomy::plain(name_) : std::string(T(forecast_ ? "forecast" : "week")));
     ui::set_color(title_, theme::INK);
     float top = 0.1f, sum = 0, share_sum = 0;
     int known = 0, shares = 0;
@@ -1482,7 +1483,7 @@ class Days : public tessera::Tile {
   PowerOrigin *plugin_;
   bool forecast_, stated_{false};
   int tile_{-1};
-  tessera::Text ids_[3];
+  tessera::Text ids_[3], name_;
   bool climbs_[3]{};
   float scale_[3]{1, 1, 1};
   int seen_{-1};
@@ -1504,6 +1505,7 @@ class Where : public tessera::Tile {
     const int lh = ui::line_height(Font::BODY), pad = 8;
     w_ = c.width;
     tile_ = c.tile;
+    name_ = c.name ? c.name : "";  // the editor's name for the tile, in place of the heading
     title_ = ui::label(c.parent, Font::BODY, theme::INK);
     note_ = ui::label(c.parent, Font::BODY, theme::MUTED);
     lv_obj_set_style_text_align(note_, LV_TEXT_ALIGN_RIGHT, 0);
@@ -1558,7 +1560,7 @@ class Where : public tessera::Tile {
 
  private:
   void update() {
-    say(title_, T("where_to"));
+    say(title_, !name_.empty() ? roomy::plain(name_) : std::string(T("where_to")));
     ui::set_color(title_, theme::INK);
     float w[DEVICES];
     for (int i = 0; i < DEVICES; ++i) w[i] = mean_[i].m;
@@ -1597,7 +1599,7 @@ class Where : public tessera::Tile {
   }
   PowerOrigin *plugin_;
   Mean house_, mean_[DEVICES];
-  tessera::Text dev_[DEVICES];
+  tessera::Text dev_[DEVICES], name_;
   int rows_{1}, w_{1}, bx_{0}, bw_{1}, tile_{-1}, y_[ROWS]{};
   bool narrow_{false};
   lv_obj_t *title_{}, *note_{}, *names_[ROWS]{}, *track_[ROWS]{}, *fill_[ROWS]{}, *watts_[ROWS]{};
@@ -1611,6 +1613,7 @@ class Sun : public tessera::Tile {
   explicit Sun(PowerOrigin *p) : plugin_(p) {}
   void create(const tessera::TileContext &c) override {
     tile_ = c.tile;
+    name_ = c.name ? c.name : "";  // the editor's name for the tile, in place of the heading
     const int lh = ui::line_height(Font::BODY), pad = 8;
     w_ = c.width - 2 * pad;
     title_ = ui::label(c.parent, Font::BODY, theme::INK);
@@ -1668,7 +1671,7 @@ class Sun : public tessera::Tile {
       total += kw[h];
       if (from + (h + 1) * 3600 > now) left += kw[h] * std::min(1.0f, (from + (h + 1) * 3600 - now) / 3600.0f);
     }
-    say(title_, T(today ? "forecast_today" : "forecast_tomorrow"));
+    say(title_, !name_.empty() ? roomy::plain(name_) : std::string(T(today ? "forecast_today" : "forecast_tomorrow")));
     ui::set_color(title_, theme::INK);
     char buf[32];
     if (last >= 0) snprintf(buf, sizeof(buf), "%.1f kWh", total);
@@ -1697,6 +1700,7 @@ class Sun : public tessera::Tile {
   PowerOrigin *plugin_;
   int tile_{-1}, w_{1}, top_{0}, base_{1}, seen_{-1};
   uint32_t shown_{0};
+  tessera::Text name_;
   lv_obj_t *title_{}, *note_{}, *bars_[HOURS]{}, *foot_[3]{};
 };
 
