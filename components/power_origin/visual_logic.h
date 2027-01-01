@@ -10,6 +10,25 @@
 namespace esphome::power_origin {
 enum class Unit { POWER, ENERGY, SOC, PRICE };
 inline bool compact_layout(int width, int height) { return width < 300 || height < 150; }
+// The currency of a price's unit "<currency>/kWh", copied into `out` (at least 4 bytes): a three-letter code (EUR, GBP,
+// CHF, ...) as it is, "€" and "£" as EUR and GBP. False for any other unit, a subunit (ct/kWh, p/kWh) included: its
+// figures are a hundred times a price's.
+inline bool price_currency(const char *unit, char *out, size_t n) {
+  if (!unit || n < 4) return false;
+  const char *slash = strstr(unit, "/kWh");
+  if (!slash || slash[4]) return false;
+  const size_t len = static_cast<size_t>(slash - unit);
+  const char *code = nullptr;
+  if (len == 3 && !strncmp(unit, "€", 3)) code = "EUR";
+  else if (len == 2 && !strncmp(unit, "£", 2)) code = "GBP";
+  else if (len == 3 && std::isupper(static_cast<unsigned char>(unit[0])) && std::isupper(static_cast<unsigned char>(unit[1])) &&
+           std::isupper(static_cast<unsigned char>(unit[2])))
+    code = unit;
+  if (!code) return false;
+  memcpy(out, code, 3);
+  out[3] = 0;
+  return true;
+}
 inline float value(const char *text, const char *unit, Unit kind) {
   if (!text || !unit) return NAN;
   char *end = nullptr;
@@ -18,7 +37,10 @@ inline float value(const char *text, const char *unit, Unit kind) {
   while (*end && std::isspace(static_cast<unsigned char>(*end))) ++end;
   if (*end || !std::isfinite(v)) return NAN;
   if (kind == Unit::SOC) return !strcmp(unit, "%") && v >= 0 && v <= 100 ? v : NAN;
-  if (kind == Unit::PRICE) return (!strcmp(unit, "EUR/kWh") || !strcmp(unit, "€/kWh")) ? v : NAN;
+  if (kind == Unit::PRICE) {
+    char currency[8];
+    return price_currency(unit, currency, sizeof(currency)) ? v : NAN;
+  }
   if (kind == Unit::ENERGY) {
     if (v < 0) return NAN;
     if (!strcmp(unit, "Wh")) return v / 1000;
@@ -171,7 +193,7 @@ inline float self_use(float imported, float exported, float home, float stored =
   const float own = std::max(0.0f, home - imported);
   return own + exported > 0 ? own / (own + exported) : NAN;
 }
-// What the grid costs this hour at today's power, EUR/h: positive while buying, negative (earned) while selling.
+// What the grid costs this hour at today's power, in the price's currency per hour: positive while buying, negative (earned) while selling.
 inline float cost_per_hour(float grid_w, float import_price, float export_price) {
   if (!std::isfinite(grid_w)) return NAN;
   const float price = grid_w >= 0 ? import_price : export_price;

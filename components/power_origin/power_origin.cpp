@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 
 namespace esphome::power_origin {
@@ -100,6 +101,14 @@ static float entity_value(JsonObjectConst data, const char *name, Unit kind) {
   JsonObjectConst e = data["entities"][name];
   return value(e["state"] | static_cast<const char *>(nullptr),
                e["attributes"]["unit_of_measurement"] | static_cast<const char *>(nullptr), kind);
+}
+// The currency the prices are in, from the first of `names` whose unit is a price's: "EUR" when none is.
+static void price_currency(JsonObjectConst data, std::initializer_list<const char *> names, char (&out)[8]) {
+  for (const char *name : names)
+    if (price_currency(data["entities"][name]["attributes"]["unit_of_measurement"] | static_cast<const char *>(nullptr),
+                       out, sizeof(out)))
+      return;
+  snprintf(out, sizeof(out), "EUR");
 }
 
 class Flow : public tessera::Tile {
@@ -318,6 +327,7 @@ class Flow : public tessera::Tile {
     }
     for (int i = 0; i < 2; ++i)
       price_[i] = entity_value(data, i ? "export_price" : "import_price", Unit::PRICE);
+    price_currency(data, {"import_price", "export_price"}, currency_);
     on_tick(0);
   }
   void on_tick(uint32_t) override {
@@ -459,7 +469,9 @@ class Flow : public tessera::Tile {
     if (std::isfinite(per_h)) snprintf(buf, sizeof(buf), "%.2f", centre);
     else kw_text(centre, buf, sizeof(buf));
     say(one_value_, buf);
-    say(one_unit_, std::isfinite(per_h) ? "€/h" : "kW");
+    char unit[12];
+    snprintf(unit, sizeof(unit), "%s/h", strcmp(currency_, "EUR") ? currency_ : "€");
+    say(one_unit_, std::isfinite(per_h) ? unit : "kW");
     // The outer band: the house's day so far, grid (today's import), store (today's discharge), the rest the sun.
     float d[3] = {NAN, NAN, NAN};
     const float day_home = values_[7], day_grid = values_[5];
@@ -642,6 +654,7 @@ class Flow : public tessera::Tile {
   PowerOrigin *plugin_;
   float values_[8]{NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN};
   float price_[2]{NAN, NAN};  // import, export per kWh
+  char currency_[8] = "EUR";  // what the prices are in
   lv_obj_t *compact_icon_{}, *compact_value_{}, *compact_soc_{};
   bool compact_{false};
   bool invert_grid_{false}, invert_battery_{false};
@@ -963,6 +976,7 @@ class FlowCard : public tessera::Card {
     if (hours_) flow_.on_state(data);  // without its hours the flow has nothing drawn to update
     const char *names[] = {"import_today", "export_today", "import_price", "export_price", "home_today"};
     for (int i = 0; i < 5; ++i) values_[i] = entity_value(data, names[i], i == 2 || i == 3 ? Unit::PRICE : Unit::ENERGY);
+    price_currency(data, {"import_price", "export_price"}, currency_);
     chart_.on_state(data, invert_grid_);
     update();
   }
@@ -994,20 +1008,21 @@ class FlowCard : public tessera::Card {
     for (int i = 0; i < 2; ++i) {
       float cost = estimate(values_[i], values_[i+2]);
       if (std::isfinite(values_[i]) && std::isfinite(cost))
-        snprintf(text, sizeof(text), "%s: %.2f kWh  /  %.2f EUR", T(i ? "export" : "import"), values_[i], cost);
+        snprintf(text, sizeof(text), "%s: %.2f kWh  /  %.2f %s", T(i ? "export" : "import"), values_[i], cost, currency_);
       else if (std::isfinite(values_[i]))
-        snprintf(text, sizeof(text), "%s: %.2f kWh  /  -- EUR", T(i ? "export" : "import"), values_[i]);
-      else snprintf(text, sizeof(text), "%s: -- kWh  /  -- EUR", T(i ? "export" : "import"));
+        snprintf(text, sizeof(text), "%s: %.2f kWh  /  -- %s", T(i ? "export" : "import"), values_[i], currency_);
+      else snprintf(text, sizeof(text), "%s: -- kWh  /  -- %s", T(i ? "export" : "import"), currency_);
       say(rows_[i+1], text);
     }
     float a = estimate(values_[0], values_[2]), b = estimate(values_[1], values_[3]);
-    if (std::isfinite(a) && std::isfinite(b) && std::isfinite(a-b)) snprintf(text, sizeof(text), T("net"), a-b);
-    else snprintf(text, sizeof(text), "%s", T("net_none"));
+    if (std::isfinite(a) && std::isfinite(b) && std::isfinite(a-b)) snprintf(text, sizeof(text), T("net"), a-b, currency_);
+    else snprintf(text, sizeof(text), T("net_none"), currency_);
     // The grid's cost of this hour at today's power, as the original's centre mode cost: buying, or earned selling.
     const float per_h = cost_per_hour(flow_.grid_now(), values_[2], values_[3]);
     if (std::isfinite(per_h)) {
       const size_t n = strlen(text);
-      snprintf(text + n, sizeof(text) - n, T(per_h >= 0 ? "per_hour_buy" : "per_hour_sell"), std::fabs(per_h));
+      snprintf(text + n, sizeof(text) - n, T(per_h >= 0 ? "per_hour_buy" : "per_hour_sell"), std::fabs(per_h),
+               currency_);
     }
     say(rows_[3], text);
     const float aut = autarky(values_[0], values_[4]), own = self_use(values_[0], values_[1], values_[4], plugin_->store_in - plugin_->store_out);
@@ -1045,6 +1060,7 @@ class FlowCard : public tessera::Card {
   uint32_t shown_{0};
   lv_obj_t *rows_[ROWS]{}, *head_{};
   float values_[5]{NAN, NAN, NAN, NAN, NAN};
+  char currency_[8] = "EUR";  // what the prices are in
 };
 
 // The original's Speicher block: the charge big, what the battery does, the cells (one per kWh), energy left.
@@ -1276,6 +1292,7 @@ class StoreCard : public tessera::Card {
     given_ = entity_value(data, "discharge_today", Unit::ENERGY);
     capacity_ = entity_value(data, "capacity", Unit::ENERGY);
     price_ = entity_value(data, "import_price", Unit::PRICE);
+    price_currency(data, {"import_price"}, currency_);
     chart_.set_unit(data["entities"]["soc"]["attributes"]["unit_of_measurement"] | "");
     update();
     chart_.update();
@@ -1306,14 +1323,15 @@ class StoreCard : public tessera::Card {
     say(rows_[2], text);
     // "saved": what the energy given today would have cost from the grid at the current price.
     const float saved = estimate(given_, price_);
-    if (std::isfinite(saved)) snprintf(text, sizeof(text), T("avoided"), saved);
-    else snprintf(text, sizeof(text), "%s", T("avoided_none"));
+    if (std::isfinite(saved)) snprintf(text, sizeof(text), T("avoided"), saved, currency_);
+    else snprintf(text, sizeof(text), T("avoided_none"), currency_);
     say(rows_[3], text);
   }
   Store store_;
   SocChart chart_;
   lv_obj_t *rows_[4]{};
   float charged_{NAN}, given_{NAN}, capacity_{NAN}, price_{NAN};
+  char currency_[8] = "EUR";  // what the import price is in
 };
 
 // The original's week: a bar per day for what the roof made, a dot above for how much of the house it carried

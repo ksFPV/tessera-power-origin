@@ -65,6 +65,18 @@ int main() {
   assert(std::isnan(value("2x", "W", Unit::POWER)));
   assert(value("0.32", "EUR/kWh", Unit::PRICE) == 0.32f);
   assert(std::isnan(value("0.32", "ct/kWh", Unit::PRICE)));
+  assert(value("0.28", "GBP/kWh", Unit::PRICE) == 0.28f && value("0.32", "€/kWh", Unit::PRICE) == 0.32f);
+  assert(value("0.28", "£/kWh", Unit::PRICE) == 0.28f && value("0.25", "CHF/kWh", Unit::PRICE) == 0.25f);
+  assert(std::isnan(value("28", "p/kWh", Unit::PRICE)) && std::isnan(value("0.28", "GBP/MWh", Unit::PRICE)));
+  assert(std::isnan(value("0.28", "gbp/kWh", Unit::PRICE)) && std::isnan(value("0.28", "GBP/kWh ", Unit::PRICE)));
+  {
+    char cur[8];
+    assert(price_currency("GBP/kWh", cur, sizeof(cur)) && !strcmp(cur, "GBP"));
+    assert(price_currency("£/kWh", cur, sizeof(cur)) && !strcmp(cur, "GBP"));
+    assert(price_currency("€/kWh", cur, sizeof(cur)) && !strcmp(cur, "EUR"));
+    assert(price_currency("EUR/kWh", cur, sizeof(cur)) && !strcmp(cur, "EUR"));
+    assert(!price_currency("ct/kWh", cur, sizeof(cur)) && !price_currency(nullptr, cur, sizeof(cur)));
+  }
   assert(std::isnan(estimate(NAN, 0.32f)));
   assert(estimate(2, -0.1f) < 0);
   assert(estimate(2, 0.1f) - estimate(5, 0.2f) < 0);
